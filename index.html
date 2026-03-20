@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lectio — čitač teksta</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  /* ── Tema: Svjetlo (default) ── */
+  :root {
+    --ink: #1a1410;
+    --paper: #f5f0e8;
+    --paper2: #ede7d9;
+    --amber: #c8893a;
+    --amber2: #e8a85a;
+    --amber-glow: rgba(200,137,58,0.15);
+    --muted: #8a7d6e;
+    --highlight-bg: rgba(200,137,58,0.22);
+    --highlight-border: rgba(200,137,58,0.6);
+    --shadow: rgba(26,20,16,0.12);
+  }
+
+  /* ── Tema: Tamno ── */
+  :root.dark {
+    --ink: #f0e8d8;
+    --paper: #12100d;
+    --paper2: #1a1510;
+    --amber: #d4974a;
+    --amber2: #e8b870;
+    --amber-glow: rgba(212,151,74,0.12);
+    --muted: #7a6e5e;
+    --highlight-bg: rgba(212,151,74,0.18);
+    --highlight-border: rgba(212,151,74,0.5);
+    --shadow: rgba(0,0,0,0.5);
+  }
+
+  body, .card, .header, .controls, .settings-row,
+  select, input[type="range"], .drop-zone, #textViewer {
+    transition: background 0.3s, color 0.3s, border-color 0.3s;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', monospace;
+    background: var(--paper);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background-image:
+      radial-gradient(ellipse at 20% 20%, rgba(200,137,58,0.07) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 80%, rgba(200,137,58,0.05) 0%, transparent 50%);
+  }
+
+  /* Noise texture overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 640px;
+    background: var(--paper);
+    border: 1px solid rgba(26,20,16,0.15);
+    border-radius: 4px;
+    box-shadow:
+      0 2px 4px var(--shadow),
+      0 8px 24px var(--shadow),
+      inset 0 1px 0 rgba(255,255,255,0.6);
+    overflow: hidden;
+  }
+
+  /* Top header strip */
+  .header {
+    padding: 20px 28px 16px;
+    border-bottom: 1px solid rgba(26,20,16,0.1);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    background: linear-gradient(to bottom, var(--paper2), var(--paper));
+  }
+
+  .header h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: 28px;
+    letter-spacing: -0.5px;
+    color: var(--ink);
+  }
+
+  .header-sub {
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* File drop zone */
+  .drop-zone {
+    margin: 20px 28px;
+    padding: 16px 20px;
+    border: 1.5px dashed rgba(26,20,16,0.2);
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: rgba(255,255,255,0.4);
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--amber);
+    background: var(--amber-glow);
+  }
+
+  .drop-icon {
+    font-size: 22px;
+    line-height: 1;
+  }
+
+  .drop-text {
+    flex: 1;
+  }
+
+  .drop-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .drop-hint {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  #fileInput { display: none; }
+
+  /* Voice select */
+  .section {
+    padding: 0 28px;
+    margin-bottom: 16px;
+  }
+
+  .label {
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+    display: block;
+  }
+
+  select {
+    width: 100%;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    background: rgba(255,255,255,0.5);
+    border: 1px solid rgba(26,20,16,0.18);
+    color: var(--ink);
+    padding: 9px 12px;
+    border-radius: 3px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a7d6e' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    cursor: pointer;
+    transition: border-color 0.2s;
+  }
+
+  select:focus {
+    outline: none;
+    border-color: var(--amber);
+  }
+
+  /* Text viewer */
+  .viewer-wrap {
+    padding: 0 28px;
+    margin-bottom: 16px;
+  }
+
+  #textViewer {
+    height: 220px;
+    background: rgba(255,255,255,0.45);
+    border: 1px solid rgba(26,20,16,0.12);
+    border-radius: 3px;
+    padding: 18px 20px;
+    font-family: 'DM Serif Display', serif;
+    font-size: 17px;
+    line-height: 1.75;
+    color: var(--muted);
+    overflow-y: auto;
+    scroll-behavior: smooth;
+  }
+
+  #textViewer::-webkit-scrollbar { width: 4px; }
+  #textViewer::-webkit-scrollbar-track { background: transparent; }
+  #textViewer::-webkit-scrollbar-thumb { background: rgba(26,20,16,0.15); border-radius: 2px; }
+
+  #textViewer .sent {
+    transition: color 0.3s, background 0.3s;
+    border-radius: 2px;
+    padding: 1px 2px;
+    margin: 0 1px;
+    cursor: pointer;
+  }
+
+  #textViewer .sent:hover {
+    background: rgba(200,137,58,0.1);
+    color: var(--ink);
+  }
+
+  #textViewer .active-sent {
+    color: var(--ink);
+    background: var(--highlight-bg);
+    border-bottom: 2px solid var(--highlight-border);
+  }
+
+  /* Progress bar */
+  .progress-wrap {
+    padding: 0 28px;
+    margin-bottom: 14px;
+  }
+
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .progress-track {
+    height: 3px;
+    background: rgba(26,20,16,0.1);
+    border-radius: 2px;
+    position: relative;
+    cursor: pointer;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(to right, var(--amber), var(--amber2));
+    border-radius: 2px;
+    transition: width 0.3s;
+    width: 0%;
+  }
+
+  #seek {
+    position: absolute;
+    inset: -6px 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+  }
+
+  /* Controls */
+  .controls {
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    border-top: 1px solid rgba(26,20,16,0.08);
+    background: linear-gradient(to top, var(--paper2), var(--paper));
+  }
+
+  .ctrl-btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: none;
+    border: 1px solid rgba(26,20,16,0.2);
+    color: var(--muted);
+    padding: 14px 22px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    min-width: 90px;
+    min-height: 48px;
+  }
+
+  .ctrl-btn:hover {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+
+  .play-btn {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: 1.5px solid var(--amber);
+    background: var(--amber-glow);
+    color: var(--amber);
+    font-size: 24px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .play-btn:hover {
+    background: var(--amber);
+    color: var(--paper);
+    box-shadow: 0 4px 16px rgba(200,137,58,0.35);
+  }
+
+  .play-btn.playing {
+    background: var(--amber);
+    color: var(--paper);
+  }
+
+  /* Settings row */
+  .settings-row {
+    padding: 14px 28px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    border-top: 1px solid rgba(26,20,16,0.08);
+  }
+
+  .setting-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .setting-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .setting-val {
+    color: var(--amber);
+    font-weight: 500;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 3px;
+    background: rgba(26,20,16,0.12);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--amber);
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(200,137,58,0.4);
+    transition: transform 0.15s;
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.3);
+  }
+
+  /* Empty state */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 8px;
+    color: var(--muted);
+  }
+
+  .empty-icon {
+    font-size: 32px;
+    opacity: 0.4;
+  }
+
+  .empty-text {
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    opacity: 0.6;
+  }
+
+  /* Animate in */
+  .card {
+    animation: rise 0.5s cubic-bezier(0.16,1,0.3,1) both;
+  }
+
+  .theme-switcher {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 10;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .theme-btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: var(--paper2);
+    border: 1px solid rgba(26,20,16,0.18);
+    color: var(--muted);
+    padding: 6px 10px;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .theme-btn:hover {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+
+  .theme-btn.active {
+    border-color: var(--amber);
+    color: var(--amber);
+    background: var(--amber-glow);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Mobile touch optimisation ── */
+  @media (max-width: 600px) {
+    body { padding: 12px; }
+
+    .card { border-radius: 6px; }
+
+    .header { padding: 16px 20px 14px; }
+    .header h1 { font-size: 24px; }
+
+    .drop-zone { margin: 16px 20px; padding: 18px 16px; }
+    .drop-title { font-size: 13px; }
+    .drop-hint { font-size: 11px; }
+
+    .section { padding: 0 20px; }
+
+    select {
+      font-size: 14px;
+      padding: 12px 14px;
+    }
+
+    .viewer-wrap { padding: 0 20px; }
+    #textViewer { font-size: 16px; height: 200px; }
+
+    .progress-wrap { padding: 0 20px; }
+    .progress-track { height: 5px; }
+    #seek { inset: -12px 0; }
+
+    .controls {
+      padding: 18px 20px;
+      gap: 12px;
+    }
+
+    .ctrl-btn {
+      font-size: 12px;
+      padding: 14px 18px;
+      min-width: 80px;
+      border-radius: 4px;
+    }
+
+    .play-btn {
+      width: 68px;
+      height: 68px;
+      font-size: 22px;
+    }
+
+    .settings-row {
+      padding: 16px 20px;
+      gap: 20px;
+    }
+
+    .setting-label { font-size: 10px; }
+
+    input[type="range"] {
+      height: 5px;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+    }
+
+    .theme-switcher {
+      top: 10px;
+      right: 10px;
+      gap: 3px;
+    }
+
+    .theme-btn {
+      font-size: 10px;
+      padding: 8px 12px;
+    }
+  }
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    padding: 8px 18px;
+    border-radius: 3px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s;
+    z-index: 100;
+    white-space: nowrap;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<div class="theme-switcher" id="themeSwitcher">
+  <button class="theme-btn active" onclick="setTheme('light')" data-theme="light">◑ svjetlo</button>
+  <button class="theme-btn" onclick="setTheme('dark')" data-theme="dark">◑ tamno</button>
+</div>
+
+<div class="card">
+  <!-- Header -->
+  <div class="header">
+    <h1>Lectio</h1>
+    <span class="header-sub">čitač teksta</span>
+  </div>
+
+  <!-- File upload -->
+  <label class="drop-zone" id="dropZone" for="fileInput">
+    <span class="drop-icon">📄</span>
+    <div class="drop-text">
+      <div class="drop-title" id="dropTitle">Učitaj .txt datoteku</div>
+      <div class="drop-hint">klikni ili povuci datoteku ovdje</div>
+    </div>
+    <input type="file" id="fileInput" accept=".txt">
+  </label>
+
+  <!-- Voice select -->
+  <div class="section">
+    <span class="label">Glas</span>
+    <select id="voiceSelect"><option value="">Učitavam glasove…</option></select>
+  </div>
+
+  <!-- Text viewer -->
+  <div class="viewer-wrap">
+    <div id="textViewer">
+      <div class="empty-state">
+        <div class="empty-icon">📖</div>
+        <div class="empty-text">Učitajte tekst za početak</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-wrap">
+    <div class="progress-meta">
+      <span>napredak — <b id="progPct">0</b>%</span>
+      <span>rečenica <b id="sentCount">—</b></span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+      <input type="range" id="seek" value="0" min="0" step="1" max="0">
+    </div>
+  </div>
+
+  <!-- Main controls -->
+  <div class="controls">
+    <button class="ctrl-btn" onclick="skipSentences(-1)">‹ nazad</button>
+    <button class="play-btn" onclick="togglePlay()" id="btnPlay">▶</button>
+    <button class="ctrl-btn" onclick="skipSentences(1)">naprijed ›</button>
+        <button class="ctrl-btn" onclick="stopAll()">reset</button>
+  </div>
+
+  <!-- Settings -->
+  <div class="settings-row">
+    <div class="setting-item">
+      <span class="setting-label">Brzina <span class="setting-val" id="speedVal">1.0×</span></span>
+      <input type="range" id="speed" min="0.5" max="2.0" step="0.1" value="1.0">
+    </div>
+    <div class="setting-item">
+      <span class="setting-label">Visina <span class="setting-val" id="pitchVal">1.0</span></span>
+      <input type="range" id="pitchInput" min="0.5" max="1.5" step="0.1" value="1.0">
+    </div>
+    <div class="setting-item">
+      <span class="setting-label">Pauza <span class="setting-val" id="pauseVal">0.5s</span></span>
+      <input type="range" id="pauseInput" min="0" max="3" step="0.5" value="0.5">
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ── State ──────────────────────────────────────────────
+  let fragments = [];
+  let currentIdx = 0;
+  let isPlaying = false;
+  let utterance = null;
+  const synth = window.speechSynthesis;
+
+  // ── Sentence splitter (handles abbreviations) ──────────
+  function splitSentences(text) {
+    // Zaštiti česte HR i opće kratice
+    const abbrevs = [
+      // Titule
+      'dr', 'mr', 'mr', 'prof', 'mag', 'ing', 'dipl', 'doc', 'phd', 'msc', 'bsc',
+      'gen', 'pukovn', 'kap', 'sgt', 'sv', 'fra', 'o',
+      // Opće
+      'str', 'br', 'god', 'tj', 'npr', 'itd', 'sl', 'čl', 'al', 'tzv',
+      'razl', 'nar', 'jd', 'mn', 'pov', 'sur', 'ur', 'prev', 'red',
+      'op', 'bil', 'usp', 'nav', 'ibid', 'isp', 'kol', 'vel', 'hrv',
+      // Mjere i oznake
+      'km', 'cm', 'm', 'mm', 'kg', 'g', 'mg', 'l', 'dl', 'ml',
+      'kn', 'eur', 'usd', 'gbp', 'čas', 'min', 'sek', 'mj', 'god',
+      // Datumi / redni
+      'jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec',
+      'sij', 'velj', 'ožu', 'tra', 'svi', 'lip', 'srp', 'kol', 'ruj', 'lis', 'stu', 'pro',
+      // Adrese
+      'ul', 'bb', 'p', 'pp', 'tel', 'fax',
+      // Ostalo
+      'st', 'vs', 'cf', 'etc', 'fig', 'tab', 'no', 'vol', 'ed', 'pp'
+    ];
+
+    let t = text;
+
+    // Normalizacija — spoji retke koji nisu kraj rečenice
+    // Ukloni Windows \r
+    t = t.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    // Zamijeni single newline s razmakom (osim ako je prazan red = paragraf)
+    t = t.replace(/([^\n])\n(?!\n)/g, '$1 ');
+    // Višestruke razmake u jedan
+    t = t.replace(/[ \t]+/g, ' ');
+
+    // Zaštiti kratice (case-insensitive, word boundary)
+    abbrevs.forEach(a => {
+      const re = new RegExp('(?<![\\w])(' + a + ')\\.', 'gi');
+      t = t.replace(re, '$1\u0000');
+    });
+
+    // Zaštiti inicijale: "A. B. Šimić" → single letters before space+uppercase
+    t = t.replace(/\b([A-ZÁČĆĐŠŽŽ])\.\s+(?=[A-ZÁČĆĐŠŽŽ])/gu, '$1\u0000 ');
+
+    // Zaštiti redne brojeve: "1.", "2.", "15." itd. ispred malog slova ili nastavka
+    t = t.replace(/(\d+)\.(?=\s+[a-záčćđšžžA-ZÁČĆĐŠŽŽ\(])/gu, '$1\u0000');
+
+    // Zaštiti decimale: "3.14", "1.500"
+    t = t.replace(/(\d)\.(\d)/g, '$1\u0000$2');
+
+    // Podijeli na rečenice — točka/uskličnik/upitnik/trojtočka iza koje slijedi razmak + veliko slovo ili navodnik
+    const parts = t.split(/(?<=[.!?…]+)\s+(?=[A-ZÁČĆĐŠŽŽ"»„\u201E\u00AB])/u);
+
+    // Vrati zaštićene točke
+    return parts
+      .map(s => s.replace(/\u0000/g, '.').trim())
+      .filter(s => s.length > 2);
+  }
+
+  // ── Voices ────────────────────────────────────────────
+  const voiceSelect = document.getElementById('voiceSelect');
+  let voicesLoaded = false;
+
+  function populateVoiceList() {
+    const voices = synth.getVoices();
+    if (voices.length === 0) return;
+    voicesLoaded = true;
+
+    voiceSelect.innerHTML = '';
+
+    // HR glasovi
+    const hr = voices.filter(v => /hr/i.test(v.lang));
+    // Ostali (filtriraj duplikate loca, preferiraj online/natural)
+    const others = voices.filter(v => !/hr/i.test(v.lang));
+
+    const addGroup = (label, list) => {
+      if (list.length === 0) return;
+      const grp = document.createElement('optgroup');
+      grp.label = label;
+      list.forEach(v => {
+        const o = document.createElement('option');
+        o.value = v.name;
+        o.textContent = `${v.name} (${v.lang})`;
+        grp.appendChild(o);
+      });
+      voiceSelect.appendChild(grp);
+    };
+
+    addGroup('🇭🇷 Hrvatski glasovi', hr);
+    addGroup('🌐 Ostali glasovi', others);
+
+    // Pokušaj preselect HR
+    if (hr.length > 0) voiceSelect.value = hr[0].name;
+
+    // Učitaj saved izbor
+    const saved = localStorage.getItem('lectio_voice');
+    if (saved && [...voiceSelect.options].some(o => o.value === saved)) {
+      voiceSelect.value = saved;
+    }
+  }
+
+  populateVoiceList();
+  speechSynthesis.onvoiceschanged = populateVoiceList;
+  voiceSelect.onchange = () => localStorage.setItem('lectio_voice', voiceSelect.value);
+
+  // ── File load ────────────────────────────────────────
+  const fileInput = document.getElementById('fileInput');
+  const dropZone = document.getElementById('dropZone');
+
+  fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f && f.name.endsWith('.txt')) loadFile(f);
+    else toast('Molim učitajte .txt datoteku');
+  });
+
+  async function loadFile(file) {
+    if (!file) return;
+    const text = await file.text();
+    fragments = splitSentences(text);
+
+    if (fragments.length === 0) { toast('Tekst ne sadrži rečenice'); return; }
+
+    // Restore saved position
+    const savedKey = 'lectio_pos_' + file.name + '_' + file.size;
+    const savedPos = parseInt(localStorage.getItem(savedKey) || '0');
+    currentIdx = Math.min(savedPos, fragments.length - 1);
+
+    renderText();
+
+    document.getElementById('dropTitle').textContent = '📖 ' + file.name;
+    document.getElementById('seek').max = fragments.length - 1;
+    document.getElementById('seek').value = currentIdx;
+
+    // Auto-save position on page unload
+    window.onbeforeunload = () => {
+      localStorage.setItem(savedKey, currentIdx);
+    };
+
+    updateUI();
+    toast(`${fragments.length} rečenica učitano`);
+  }
+
+  function renderText() {
+    const viewer = document.getElementById('textViewer');
+    viewer.innerHTML = fragments
+      .map((f, i) => `<span class="sent" id="s-${i}" onclick="jumpTo(${i})">${f}</span>`)
+      .join(' ');
+  }
+
+  // ── Speech ───────────────────────────────────────────
+  // Chrome TTS freeze fix: keep synth alive
+  let keepAliveInterval = null;
+
+  function startKeepAlive() {
+    // Chrome na Androidu zamrzava synth nakon ~15s — resume() fix
+    keepAliveInterval = setInterval(() => {
+      if (synth.speaking && !synth.paused) {
+        synth.pause();
+        synth.resume();
+      }
+    }, 5000);
+  }
+
+  function stopKeepAlive() {
+    clearInterval(keepAliveInterval);
+    keepAliveInterval = null;
+  }
+
+  function getVoice() {
+    const name = voiceSelect.value;
+    return synth.getVoices().find(v => v.name === name) || null;
+  }
+
+  function speak() {
+    if (!isPlaying || currentIdx >= fragments.length) return;
+
+    // Highlight
+    document.querySelectorAll('.active-sent').forEach(el => el.classList.remove('active-sent'));
+    const el = document.getElementById(`s-${currentIdx}`);
+    if (el) { el.classList.add('active-sent'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    updateUI();
+
+    utterance = new SpeechSynthesisUtterance(fragments[currentIdx]);
+    utterance.voice = getVoice();
+    utterance.rate  = parseFloat(document.getElementById('speed').value);
+    utterance.pitch = parseFloat(document.getElementById('pitchInput').value);
+    utterance.lang  = utterance.voice?.lang || 'hr-HR';
+
+    utterance.onend = () => {
+      if (!isPlaying) return;
+      const pause = parseFloat(document.getElementById('pauseInput').value) * 1000;
+      setTimeout(() => {
+        currentIdx++;
+        if (currentIdx < fragments.length) speak();
+        else { stopAll(); toast('Kraj teksta'); }
+      }, pause);
+    };
+
+    utterance.onerror = (e) => {
+      if (e.error === 'interrupted') return; // očekivano
+      console.warn('TTS error:', e.error);
+    };
+
+    synth.speak(utterance);
+  }
+
+  function togglePlay() {
+    if (fragments.length === 0) { toast('Učitajte tekst'); return; }
+    if (!voicesLoaded) { toast('Glasovi se još učitavaju…'); return; }
+
+    if (isPlaying) {
+      isPlaying = false;
+      synth.cancel();
+      stopKeepAlive();
+      document.getElementById('btnPlay').innerHTML = '▶';
+      document.getElementById('btnPlay').classList.remove('playing');
+    } else {
+      isPlaying = true;
+      document.getElementById('btnPlay').innerHTML = '⏸';
+      document.getElementById('btnPlay').classList.add('playing');
+      startKeepAlive();
+      speak();
+    }
+  }
+
+  function stopAll() {
+    isPlaying = false;
+    synth.cancel();
+    stopKeepAlive();
+    currentIdx = 0;
+    updateUI();
+    document.getElementById('btnPlay').innerHTML = '▶';
+    document.getElementById('btnPlay').classList.remove('playing');
+    document.querySelectorAll('.active-sent').forEach(el => el.classList.remove('active-sent'));
+  }
+
+  function jumpTo(idx) {
+    if (idx < 0 || idx >= fragments.length) return;
+    currentIdx = idx;
+    updateUI();
+    if (isPlaying) { synth.cancel(); speak(); }
+    else {
+      document.querySelectorAll('.active-sent').forEach(el => el.classList.remove('active-sent'));
+      const el = document.getElementById(`s-${idx}`);
+      if (el) { el.classList.add('active-sent'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    }
+  }
+
+  function skipSentences(n) {
+    jumpTo(Math.max(0, Math.min(fragments.length - 1, currentIdx + n)));
+  }
+
+  // ── UI update ────────────────────────────────────────
+  function updateUI() {
+    const total = fragments.length;
+    const idx   = currentIdx;
+    const pct   = total > 1 ? Math.round((idx / (total - 1)) * 100) : 0;
+
+    document.getElementById('seek').value    = idx;
+    document.getElementById('sentCount').textContent = total ? `${idx + 1}/${total}` : '—';
+    document.getElementById('progPct').textContent  = pct;
+    document.getElementById('progressFill').style.width = pct + '%';
+  }
+
+  // ── Range inputs ─────────────────────────────────────
+  document.getElementById('speed').oninput = function() {
+    document.getElementById('speedVal').textContent = parseFloat(this.value).toFixed(1) + '×';
+    localStorage.setItem('lectio_speed', this.value);
+  };
+  document.getElementById('pitchInput').oninput = function() {
+    document.getElementById('pitchVal').textContent = parseFloat(this.value).toFixed(1);
+    localStorage.setItem('lectio_pitch', this.value);
+  };
+  document.getElementById('pauseInput').oninput = function() {
+    document.getElementById('pauseVal').textContent = this.value + 's';
+    localStorage.setItem('lectio_pause', this.value);
+  };
+  document.getElementById('seek').oninput = function() {
+    jumpTo(parseInt(this.value));
+  };
+
+  // ── Restore settings ─────────────────────────────────
+  (function restoreSettings() {
+    const sp = localStorage.getItem('lectio_speed');
+    const pi = localStorage.getItem('lectio_pitch');
+    const pa = localStorage.getItem('lectio_pause');
+    if (sp) { document.getElementById('speed').value = sp; document.getElementById('speedVal').textContent = parseFloat(sp).toFixed(1) + '×'; }
+    if (pi) { document.getElementById('pitchInput').value = pi; document.getElementById('pitchVal').textContent = parseFloat(pi).toFixed(1); }
+    if (pa) { document.getElementById('pauseInput').value = pa; document.getElementById('pauseVal').textContent = pa + 's'; }
+  })();
+
+  // ── Keyboard shortcuts ────────────────────────────────
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.code === 'ArrowRight') skipSentences(1);
+    if (e.code === 'ArrowLeft')  skipSentences(-1);
+    if (e.code === 'Escape') stopAll();
+  });
+
+  // ── Theme switcher ────────────────────────────────────
+  const THEMES = ['light', 'dark'];
+
+  function setTheme(theme) {
+    const root = document.documentElement;
+    THEMES.forEach(t => root.classList.remove(t));
+    if (theme !== 'light') root.classList.add(theme);
+
+    document.querySelectorAll('.theme-btn[data-theme]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.theme === theme);
+    });
+
+    localStorage.setItem('lectio_theme', theme);
+  }
+
+  // Restore saved theme
+  (function() {
+    const saved = localStorage.getItem('lectio_theme') || 'light';
+    setTheme(saved);
+  })();
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2500);
+  }
+</script>
+</body>
+</html>
